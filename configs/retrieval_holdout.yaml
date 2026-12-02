@@ -1,0 +1,13 @@
+lab: lr3
+series: retrieval
+run_id: retrieval_holdout
+split: holdout
+seed: 0
+k_saved: 20
+budget_tokens: 2048
+encoder: BAAI/bge-small-en-v1.5
+bm25_k1: 1.2
+bm25_b: 0.75
+rrf_c: 60
+rrf_depth: 20
+cross_encoder: cross-encoder/ms-marco-MiniLM-L6-v2

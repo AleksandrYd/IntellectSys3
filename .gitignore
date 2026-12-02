@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.py[cod]
+runs/
+mlartifacts/
+mlflow.db
+mlflow.db-wal
+mlflow.db-shm
+mlruns/
+.cursor/
+*.log
+report/.edge-pdf-profile/
+data/raw/
+data/scifact.tar.gz
+_lr2_extract.txt

@@ -1,0 +1,15 @@
+lab: lr3
+series: exp2_generation
+run_id: gen_dev_rrf_ce
+mode: rag
+variant: rrf_ce
+k: 3
+split: dev
+seed: 0
+budget_tokens: 2048
+temperature: 0
+max_output_tokens: 128
+encoder: BAAI/bge-small-en-v1.5
+response_format: true
+endpoint: endpoint.yaml
+retrieval_results: runs/retrieval_dev/results.jsonl

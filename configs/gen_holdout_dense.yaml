@@ -1,0 +1,15 @@
+lab: lr3
+series: exp3_holdout
+run_id: gen_holdout_dense
+mode: rag
+variant: dense
+k: 3
+split: holdout
+seed: 0
+budget_tokens: 2048
+temperature: 0
+max_output_tokens: 128
+encoder: BAAI/bge-small-en-v1.5
+response_format: true
+endpoint: endpoint.yaml
+retrieval_results: runs/retrieval_holdout/results.jsonl

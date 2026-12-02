@@ -1,0 +1,10 @@
+You verify a scientific claim using only the documents in the user message.
+Choose exactly one label:
+- SUPPORT: the supplied documents contain evidence that the claim is true.
+- CONTRADICT: the supplied documents contain evidence that the claim is false.
+- NOINFO: the supplied documents do not contain enough evidence to decide.
+
+Answer only from the supplied documents. Do not use outside knowledge.
+If the label is SUPPORT or CONTRADICT, set doc_id to the identifier of one supplied document and sentences to the original sentence numbers that justify the label. Every cited sentence number must appear in that document in the prompt.
+If the label is NOINFO, set doc_id to null and sentences to an empty list.
+Return one JSON object with the keys label, doc_id and sentences. No other keys.
