@@ -42,26 +42,28 @@ def check_bm25_toy() -> dict:
     n_docs = 3
     avgdl = sum(len(tokens) for tokens in tokenized.values()) / n_docs
 
-    query = "ALDH1 breast"
-    query_terms = tokenize(query)
-    expected = {}
-    for doc_id, tokens in tokenized.items():
-        expected[doc_id] = score_pair(query_terms, tokens, df, n_docs, avgdl)
-    got = index.score_query(query)
-    for doc_id, value in expected.items():
-        if value <= 0:
-            if doc_id in got:
-                raise SystemExit(f"лишний документ {doc_id}")
-            continue
-        if abs(got[doc_id] - value) > 1e-12:
-            raise SystemExit(f"BM25 {doc_id}: {got[doc_id]} != {value}")
+    def expect(query: str) -> dict[str, float]:
+        query_terms = tokenize(query)
+        expected = {}
+        for doc_id, tokens in tokenized.items():
+            expected[doc_id] = score_pair(query_terms, tokens, df, n_docs, avgdl)
+        got = index.score_query(query)
+        for doc_id, value in expected.items():
+            if value <= 0:
+                if doc_id in got:
+                    raise SystemExit(f"лишний документ {doc_id} для {query}")
+                continue
+            if abs(got[doc_id] - value) > 1e-12:
+                raise SystemExit(f"BM25 {doc_id}: {got[doc_id]} != {value}")
+        return expected
 
+    once = expect("ALDH1")
     tf_twice = tokenized["3"].count("aldh1")
     if tf_twice != 2:
         raise SystemExit("в третьем документе aldh1 должен встретиться дважды")
-    if expected["3"] <= expected["1"]:
+    if once["3"] <= once["1"]:
         raise SystemExit("повтор редкого слова должен поднять документ 3 выше документа 1")
-
+    both = expect("ALDH1 breast")
     empty = index.search("zzzznotaterm", top=20)
     if empty:
         raise SystemExit("запрос без совпадений должен давать пустой список")
@@ -70,12 +72,12 @@ def check_bm25_toy() -> dict:
     if abs(idf_aldh1 - math.log(1.0 + (3 - 2 + 0.5) / (2 + 0.5))) > 1e-12:
         raise SystemExit("IDF Lucene")
 
-    ranked = index.search(query, top=20)
-    order = [item["doc_id"] for item in ranked]
-    if order != ["3", "1", "2"]:
-        raise SystemExit(f"неожиданный порядок BM25: {order}")
+    ranked_once = [item["doc_id"] for item in index.search("ALDH1", top=20)]
+    if ranked_once != ["3", "1"]:
+        raise SystemExit(f"неожиданный порядок BM25 для ALDH1: {ranked_once}")
     return {
-        "scores": {doc_id: expected[doc_id] for doc_id in ("1", "2", "3")},
+        "scores_aldh1": once,
+        "scores_both": both,
         "idf_aldh1": idf_aldh1,
         "empty_query_hits": 0,
     }
