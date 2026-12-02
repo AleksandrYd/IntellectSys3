@@ -15,8 +15,7 @@ import mlflow
 import yaml
 
 from context import assemble, transmitted_map
-from corpus import claims_by_id, endpoint_config, labels_by_id, load_claims, select_claims
-from dense import DenseRetriever
+from corpus import claims_by_id, endpoint_config, labels_by_id, load_claims, load_corpus, select_claims
 from harness import (
     ROOT,
     append_jsonl,
@@ -33,6 +32,14 @@ from llm_client import chat, make_client
 from metrics import citation_correct, class_recall, contains_rationale, label_correct
 from parse_answer import parse_raw, validate_context
 from tokenizer import count_messages, set_offset
+
+
+class CorpusLookup:
+    def __init__(self) -> None:
+        self.corpus = load_corpus()
+
+    def documents(self, hits: list[dict]) -> list[dict]:
+        return [self.corpus[str(hit["doc_id"])] for hit in hits]
 
 
 def pid_alive(pid: int) -> bool:
@@ -145,6 +152,67 @@ def score_rows(rows: list[dict], claims: dict[str, dict]) -> dict:
     return metrics
 
 
+def run_one(claim, hits, retriever, client, endpoint, config, tokenizer_name, variant, warmup, results_path) -> None:
+    ranked_docs = retriever.documents(hits)
+    selected, built, n_tokens = assemble(
+        claim["claim"],
+        ranked_docs,
+        "rag",
+        int(config["budget_tokens"]),
+        lambda messages: count_messages(tokenizer_name, messages),
+    )
+    if n_tokens > int(config["budget_tokens"]):
+        raise SystemExit(f"промпт {claim['id']} длиннее бюджета: {n_tokens}")
+    try:
+        generated = chat(
+            client,
+            endpoint["model"],
+            built,
+            max_tokens=int(config["max_output_tokens"]),
+            temperature=float(config["temperature"]),
+            use_schema=bool(config["response_format"]),
+        )
+        parsed, status = parse_raw(generated["text"])
+        error = None
+        if parsed is not None:
+            ok, reason = validate_context(parsed, transmitted_map(selected), "rag")
+            if not ok:
+                parsed = None
+                status = reason
+    except Exception as error_value:
+        generated = {
+            "text": "",
+            "finish_reason": None,
+            "generation_time_s": None,
+            "prompt_tokens_server": None,
+            "output_tokens": None,
+        }
+        parsed = None
+        status = "call_error"
+        error = str(error_value)
+    row = {
+        "claim_id": claim["id"],
+        "warmup": warmup,
+        "variant": variant,
+        "k": int(config["k"]),
+        "retrieved": hits,
+        "transmitted": [
+            {"doc_id": doc["doc_id"], "sentences": [sentence["idx"] for sentence in doc["sentences"]]}
+            for doc in selected
+        ],
+        "prompt_tokens": n_tokens,
+        "prompt_tokens_server": generated.get("prompt_tokens_server"),
+        "raw_response": generated["text"],
+        "parsed": parsed,
+        "parse_status": status,
+        "error": error,
+        "generation_time_s": generated["generation_time_s"],
+        "output_tokens": generated.get("output_tokens"),
+        "finish_reason": generated.get("finish_reason"),
+    }
+    append_jsonl(results_path, row)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True)
@@ -193,7 +261,7 @@ def main() -> None:
         "error": None,
     }
     write_json(run_dir / "metadata.json", metadata)
-    retriever = DenseRetriever()
+    retriever = CorpusLookup()
     retrieval = load_retrieval(ROOT / config["retrieval_results"])
     variant = config["variant"]
     if variant == "selected":
@@ -214,18 +282,19 @@ def main() -> None:
     write_json(run_dir / "metadata.json", metadata)
 
     warmup = load_claims("claims_train.jsonl")[0]
+    warmup_hits = [{"doc_id": doc_id} for doc_id in list(retriever.corpus)[:3]]
     try:
-        dummy_hits = retriever.search_lr2_style(warmup["claim"], 3)
         run_one(
             warmup,
-            dummy_hits,
+            warmup_hits,
             retriever,
             client,
             endpoint,
             config,
             tokenizer_name,
-            warmup=True,
-            results_path=run_dir / "warmup.jsonl",
+            variant,
+            True,
+            run_dir / "warmup.jsonl",
         )
     except Exception as error:
         metadata["status"] = "failed"
@@ -248,8 +317,9 @@ def main() -> None:
                 endpoint,
                 config,
                 tokenizer_name,
-                warmup=False,
-                results_path=results_path,
+                variant,
+                False,
+                results_path,
             )
     except Exception as error:
         metadata["status"] = "failed"
@@ -285,67 +355,6 @@ def main() -> None:
     lock = run_dir / ".running"
     if lock.exists():
         shutil.rmtree(lock)
-
-
-def run_one(claim, hits, retriever, client, endpoint, config, tokenizer_name, warmup: bool, results_path: Path) -> None:
-    ranked_docs = retriever.documents(hits)
-    selected, built, n_tokens = assemble(
-        claim["claim"],
-        ranked_docs,
-        "rag",
-        int(config["budget_tokens"]),
-        lambda messages: count_messages(tokenizer_name, messages),
-    )
-    if n_tokens > int(config["budget_tokens"]):
-        raise SystemExit(f"промпт {claim['id']} длиннее бюджета: {n_tokens}")
-    try:
-        generated = chat(
-            client,
-            endpoint["model"],
-            built,
-            max_tokens=int(config["max_output_tokens"]),
-            temperature=float(config["temperature"]),
-            use_schema=bool(config["response_format"]),
-        )
-        parsed, status = parse_raw(generated["text"])
-        error = None
-        if parsed is not None:
-            ok, reason = validate_context(parsed, transmitted_map(selected), "rag")
-            if not ok:
-                parsed = None
-                status = reason
-    except Exception as error_value:
-        generated = {
-            "text": "",
-            "finish_reason": None,
-            "generation_time_s": None,
-            "prompt_tokens_server": None,
-            "output_tokens": None,
-        }
-        parsed = None
-        status = "call_error"
-        error = str(error_value)
-    row = {
-        "claim_id": claim["id"],
-        "warmup": warmup,
-        "variant": config["variant"],
-        "k": int(config["k"]),
-        "retrieved": hits,
-        "transmitted": [
-            {"doc_id": doc["doc_id"], "sentences": [sentence["idx"] for sentence in doc["sentences"]]}
-            for doc in selected
-        ],
-        "prompt_tokens": n_tokens,
-        "prompt_tokens_server": generated.get("prompt_tokens_server"),
-        "raw_response": generated["text"],
-        "parsed": parsed,
-        "parse_status": status,
-        "error": error,
-        "generation_time_s": generated["generation_time_s"],
-        "output_tokens": generated.get("output_tokens"),
-        "finish_reason": generated.get("finish_reason"),
-    }
-    append_jsonl(results_path, row)
 
 
 if __name__ == "__main__":
