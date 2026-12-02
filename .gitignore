@@ -12,6 +12,9 @@ mlruns/
 .cursor/
 *.log
 report/.edge-pdf-profile/
+report/checks.json
+report/computed.json
+report/*.html
 data/raw/
 data/scifact.tar.gz
 _lr2_extract.txt
