@@ -8,7 +8,8 @@ from harness import ROOT
 
 
 def make_client(base_url: str, api_key: str) -> OpenAI:
-    return OpenAI(base_url=base_url, api_key=api_key)
+    # Один запрос RRF+CE завис на 6 часов без ответа сервера; дальше режем по таймауту.
+    return OpenAI(base_url=base_url, api_key=api_key, timeout=400.0)
 
 
 def response_schema() -> dict:
