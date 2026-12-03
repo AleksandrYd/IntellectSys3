@@ -12,17 +12,17 @@ PDF = ROOT / "report" / "otchet_lr3.pdf"
 EDGE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
 
 CSS = """
-@page { size: A4; margin: 14mm 14mm 16mm 14mm; }
-html { font-family: "Times New Roman", Times, serif; font-size: 11pt; }
-body { line-height: 1.32; color: #111; max-width: 182mm; margin: 0 auto; }
-h1 { font-size: 16pt; text-align: center; margin: 0 0 0.35em; }
-h2 { font-size: 12.5pt; margin: 0.9em 0 0.3em; page-break-after: avoid; }
+@page { size: A4; margin: 12mm 12mm 14mm 12mm; }
+html { font-family: "Times New Roman", Times, serif; font-size: 10.5pt; }
+body { line-height: 1.28; color: #111; max-width: 186mm; margin: 0 auto; }
+h1 { font-size: 15pt; text-align: center; margin: 0 0 0.25em; }
+h2 { font-size: 12pt; margin: 0.7em 0 0.25em; page-break-after: avoid; }
 p, li { orphans: 2; widows: 2; }
 table { border-collapse: collapse; width: 100%; margin: 0.4em 0 0.7em; font-size: 9.5pt; page-break-inside: avoid; }
 th, td { border: 1px solid #222; padding: 2pt 4pt; vertical-align: top; }
 th { background: #f3f3f3; }
 code { font-family: Consolas, "Courier New", monospace; font-size: 8.5pt; }
-img { max-width: 100%; height: auto; }
+img { max-width: 100%; max-height: 48mm; height: auto; }
 """
 
 

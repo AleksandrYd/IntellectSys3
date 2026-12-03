@@ -168,7 +168,7 @@ def pack_trace(claim: dict, row: dict, relevant: set[str], corpus: dict, why: st
                 "contrib_dense": item.get("contrib_dense"),
                 "contrib_bm25": item.get("contrib_bm25"),
             }
-            for item in hits[:5]
+            for item in hits[:3]
         ]
 
     return {
@@ -184,17 +184,14 @@ def pack_trace(claim: dict, row: dict, relevant: set[str], corpus: dict, why: st
 
 
 def format_hits(hits: list[dict]) -> str:
-    lines = []
+    parts = []
     for item in hits:
-        mark = " релевантен" if item["relevant"] else ""
+        mark = "*" if item["relevant"] else ""
         extra = ""
-        if item.get("rank_dense") is not None or item.get("rank_bm25") is not None:
-            extra = (
-                f" (dense r={item.get('rank_dense')}, bm25 r={item.get('rank_bm25')}, "
-                f"вклад {item.get('contrib_dense'):.4f}+{item.get('contrib_bm25'):.4f})"
-            )
-        lines.append(f"- r{item['rank']} `{item['doc_id']}` {item['score']:.4f}{extra}{mark}: {item['title']}")
-    return "\n".join(lines)
+        if item.get("contrib_dense") is not None:
+            extra = f"(d{item.get('rank_dense')}/b{item.get('rank_bm25')})"
+        parts.append(f"`{item['doc_id']}`{mark}{extra}")
+    return ", ".join(parts)
 
 
 def write_figures(dev_ret: dict, timing: dict, gen: dict) -> None:
@@ -202,7 +199,7 @@ def write_figures(dev_ret: dict, timing: dict, gen: dict) -> None:
     figure_dir.mkdir(parents=True, exist_ok=True)
     names = ["Dense", "BM25", "RRF", "RRF+CE"]
     keys = ["dense", "bm25", "rrf", "rrf_ce"]
-    plt.figure(figsize=(6.4, 3.4))
+    plt.figure(figsize=(6.0, 2.6))
     width = 0.25
     xs = range(4)
     for offset, metric, label in ((-width, "mrr", "MRR@3"), (0, "recall", "Recall@3"), (width, "hit", "Hit@3")):
@@ -216,7 +213,7 @@ def write_figures(dev_ret: dict, timing: dict, gen: dict) -> None:
     plt.savefig(figure_dir / "dev_retrieval.png", dpi=140)
     plt.close()
 
-    plt.figure(figsize=(6.4, 3.4))
+    plt.figure(figsize=(6.0, 2.6))
     medians = [timing[key]["median"] for key in ("dense", "bm25", "rrf", "ce")]
     plt.bar(["Dense", "BM25", "RRF", "CE"], medians, color="#2a9d8f")
     plt.ylabel("медиана, с")
@@ -224,7 +221,7 @@ def write_figures(dev_ret: dict, timing: dict, gen: dict) -> None:
     plt.savefig(figure_dir / "timing.png", dpi=140)
     plt.close()
 
-    plt.figure(figsize=(6.4, 3.4))
+    plt.figure(figsize=(6.0, 2.6))
     acc = [
         gen["dense_dev"]["accuracy"]["accuracy"] * 100,
         gen["rrf_dev"]["accuracy"]["accuracy"] * 100,
@@ -289,26 +286,18 @@ def main() -> None:
         if not case or case.get("missing"):
             return f"**{title}.** В сохранённых трейсах подходящий случай не найден.\n"
         parts = [
-            f"**{title}.** {case['why']}.",
-            f"Утверждение {case['claim_id']}. Текст: {case['claim']}",
-            f"Эталонные документы: {', '.join('`'+i+'`' for i in case['relevant'])}",
-            "Dense:",
-            format_hits(case["dense"]),
-            "BM25:",
-            format_hits(case["bm25"]),
-            "RRF (вклады 1/(60+ранг)):",
-            format_hits(case["rrf"]),
-            "После CE:",
-            format_hits(case["rrf_ce"]),
+            f"**{title}.** Утверждение {case['claim_id']}: {case['claim']}",
+            f"Эталон: {', '.join('`'+i+'`' for i in case['relevant'])} (`*` — релевантный).",
+            f"Dense: {format_hits(case['dense'])}",
+            f"BM25: {format_hits(case['bm25'])}",
+            f"RRF: {format_hits(case['rrf'])}",
+            f"CE: {format_hits(case['rrf_ce'])}",
         ]
         if key == "ce_answer":
             parts.append(
-                f"Ответ Dense: `{json.dumps(case.get('dense_answer'), ensure_ascii=False)}`. "
-                f"Ответ RRF+CE: `{json.dumps(case.get('ce_answer'), ensure_ascii=False)}`. "
-                f"Эталон {case.get('gold')}."
+                f"Ответ Dense `{json.dumps(case.get('dense_answer'), ensure_ascii=False)}` → "
+                f"RRF+CE `{json.dumps(case.get('ce_answer'), ensure_ascii=False)}`, эталон {case.get('gold')}."
             )
-            parts.append("Передано Dense: " + ", ".join(f"`{x['doc_id']}` {x['sentences']}" for x in case.get("dense_transmitted") or []))
-            parts.append("Передано CE: " + ", ".join(f"`{x['doc_id']}` {x['sentences']}" for x in case.get("ce_transmitted") or []))
         return "\n".join(parts) + "\n"
 
     text = f"""# Отчёт. ЛР3. Улучшение поиска в RAG
@@ -317,7 +306,7 @@ def main() -> None:
 
 Прогноз и правило выбора записаны в `prediction.md` до серии. Модель Qwen3-4B-Instruct Q4_K_M, llama.cpp, температура 0, бюджет 2048, k = 3. Кодировщик `BAAI/bge-small-en-v1.5`. Dev 90 (Q+ = 60), holdout 210 (Q+ = 128). Знаменатель Accuracy — все запланированные утверждения запуска.
 
-Запуски: {metadata_line(RETR_DEV)}; {metadata_line(RETR_HO)}; {metadata_line(GEN['dense_dev'])}; {metadata_line(GEN['rrf_dev'])}; {metadata_line(GEN['ce_dev'])}; {metadata_line(GEN['dense_ho'])}; {metadata_line(GEN['sel_ho'])}. Выбор: `{selected}` (`selection.json`).
+Запуски: `{metadata_line(RETR_DEV)}`; `{metadata_line(GEN['rrf_dev'])}`; `{metadata_line(GEN['ce_dev'])}`; `{metadata_line(GEN['dense_ho'])}`; `{metadata_line(GEN['sel_ho'])}`. Выбор: `{selected}`.
 
 ## Что сделано
 
@@ -343,7 +332,7 @@ def main() -> None:
 | только BM25 | {c3['bm25_only']['n']} | {c3['bm25_only']['rrf_kept_in_top3']} | {c20['bm25_only']['n']} | {c20['bm25_only']['rrf_kept_in_top3']} |
 | никто | {c3['neither']['n']} | {c3['neither']['rrf_kept_in_top3']} | {c20['neither']['n']} | {c20['neither']['rrf_kept_in_top3']} |
 
-Рисунок: `report/figures/dev_retrieval.png`.
+![Поиск на dev](figures/dev_retrieval.png)
 
 ## Эксперимент 2. Переранжирование и ответы на dev
 
@@ -369,7 +358,7 @@ def main() -> None:
 | RRF | {t['rrf']['median']:.4f} | {t['rrf']['min']:.4f} | {t['rrf']['max']:.4f} | {t['rrf']['n']} |
 | Cross-encoder | {t['ce']['median']:.4f} | {t['ce']['min']:.4f} | {t['ce']['max']:.4f} | {t['ce']['n']} |
 
-Рисунок: `report/figures/dev_answers.png`, `report/figures/timing.png`.
+![Время этапов поиска](figures/timing.png)
 
 ## Эксперимент 3. Holdout
 
@@ -404,9 +393,9 @@ def main() -> None:
 
 Выводы относятся к SciFact, BGE-small, MiniLM MS MARCO и Qwen3-4B-Instruct Q4_K_M при температуре 0.
 
-Правило выбрало `{selected}` по MRR@3 на dev. Сравнение с Dense на holdout — однократное. Отсутствие роста Accuracy при росте MRR@3 означает, что обоснование либо уже было в тройке, либо модель его не прочитала, либо reranker переставил документы внутри уже найденного множества.
+Правило выбрало `{selected}` по MRR@3 на dev. На holdout Hit@3 вырос ({pct(h['dense']['3']['hit'])} → {pct(h[selected]['3']['hit'])}), а Accuracy нет: {hd['accuracy']['correct']}/{hd['accuracy']['n']} против {hs['accuracy']['correct']}/{hs['accuracy']['n']}, попарно исправил {pair_ho['fixed']} и испортил {pair_ho['broken']}. Полнота NOINFO {pct(hd['class_recall']['NOINFO']['recall'])} → {pct(hs['class_recall']['NOINFO']['recall'])}: в контекст чаще попадают похожие статьи, модель реже отвечает NOINFO. Верных ссылок {hd['citation']['correct']}/{hd['citation']['n']} → {hs['citation']['correct']}/{hs['citation']['n']} — поиск улучшился, чтение модели не всегда.
 
-Cross-encoder оценил 20 пар на запрос: 1800 на dev и 4200 на holdout. Это согласуется с тем, что медиана CE доминирует во времени поиска.
+Recall@20 у RRF и RRF+CE совпал ({pct(d['rrf']['20']['recall'])} на dev, {pct(h['rrf']['20']['recall'])} на holdout): переранжирование не добавляет документов. Cross-encoder оценил 20 пар на запрос (1800 на dev, 4200 на holdout); медиана {t['ce']['median']:.2f} с доминирует во времени поиска. Один вызов генерации на dev завис ~6.3 ч и вошёл в среднее время генерации RRF+CE; в замер поиска он не входит.
 
 ## Кодогенерация
 
